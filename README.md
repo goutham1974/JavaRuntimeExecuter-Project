@@ -2,6 +2,10 @@
 
 An interactive web-based educational tool that simulates Java code execution with real-time memory visualization. Watch how your Java code uses the stack, heap, and garbage collection in action.
 
+## 🌐 Live Demo
+
+**Try it now!** Visit [jre-visualizer.netlify.app](https://jre-visualizer.netlify.app)
+
 ## 📖 About
 
 ### Project Vision
@@ -100,6 +104,7 @@ JVM Memory Simulator is designed to help students and developers understand how 
 1. **Open the Application**
    - Open `index.html` in a web browser
    - Or serve the `public` directory with a web server
+   - Or visit [jre-visualizer.netlify.app](https://jre-visualizer.netlify.app)
 
 2. **Write Java Code**
    - Enter Java code in the editor
@@ -170,9 +175,7 @@ public/
 ├── lexer.js           # Java tokenizer
 ├── parser.js          # AST builder
 ├── interpreter.js     # Execution engine
-├── worker.js          # Background execution thread
-├── update_index.js    # Build utility
-└── test_parser.js     # Parser testing harness
+└── worker.js          # Background execution thread
 ```
 
 ### Adding New Features
@@ -232,4 +235,6 @@ Found a bug or want to enhance the simulator? Feel free to improve the codebase!
 ---
 
 **Version:** 1.0  
+**Website:** [jre-visualizer.netlify.app](https://jre-visualizer.netlify.app)  
+**Repository:** [github.com/goutham1974/JavaRuntimeExecuter-Project](https://github.com/goutham1974/JavaRuntimeExecuter-Project)  
 **Last Updated:** 2026
