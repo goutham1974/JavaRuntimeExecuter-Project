@@ -1,0 +1,2511 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>JVM Memory Simulator</title>
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+  <!-- CodeMirror for IDE features -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/clike/clike.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/edit/matchbrackets.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/edit/closebrackets.min.js"></script>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0
+    }
+
+    :root {
+      --bg: #07080f;
+      --s1: #0d0f18;
+      --s2: #12151f;
+      --s3: #171b28;
+      --s4: #1d2233;
+      --b1: #ffffff08;
+      --b2: #ffffff11;
+      --b3: #ffffff1d;
+      --text: #dde4f5;
+      --muted: #5a6888;
+      --dim: #263047;
+      --stack: #4d9fff;
+      --heap: #ff8f3f;
+      --meta: #a855f7;
+      --code: #06c4d0;
+      --con: #22c87e;
+      --gc: #ef4444;
+      --warn: #f59e0b;
+      --lh: 20px;
+    }
+
+    :root.light {
+      --bg: #f8fafc;
+      --s1: #ffffff;
+      --s2: #f1f5f9;
+      --s3: #e2e8f0;
+      --s4: #cbd5e1;
+      --b1: #00000008;
+      --b2: #00000011;
+      --b3: #0000001d;
+      --text: #0f172a;
+      --muted: #64748b;
+      --dim: #94a3b8;
+      --stack: #2563eb;
+      --heap: #ea580c;
+      --meta: #9333ea;
+      --code: #0891b2;
+      --con: #16a34a;
+      --gc: #dc2626;
+      --warn: #d97706;
+      --lh: 20px;
+    }
+
+    /* CodeMirror Customization */
+    .CodeMirror {
+      flex: 1; height: 100%;
+      background: transparent; color: #c5d1ee;
+      font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: var(--lh);
+    }
+    :root.light .CodeMirror { color: #334155; }
+    .CodeMirror-gutters { background: rgba(0,0,0,0.1); border-right: 1px solid var(--b1); }
+    .CodeMirror-linenumber { color: var(--dim); }
+    .CodeMirror-cursor { border-left: 2px solid var(--stack) !important; }
+    .exec-hl-cm { background: linear-gradient(90deg, #4d9fff13, #4d9fff04) !important; border-left: 2px solid var(--stack) !important; }
+    .breakpoints { width: 14px; cursor: pointer; }
+    .breakpoint { color: #ef4444; font-size: 14px; text-align: center; }
+
+    html,
+    body {
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px
+    }
+
+    /* ── Scanner Input Modal ── */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: #00000088;
+      backdrop-filter: blur(4px);
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: mfade .18s ease
+    }
+
+    @keyframes mfade {
+      from {
+        opacity: 0
+      }
+
+      to {
+        opacity: 1
+      }
+    }
+
+    .modal {
+      background: var(--s2);
+      border: 1px solid var(--b3);
+      border-radius: 14px;
+      padding: 0;
+      width: 440px;
+      max-width: 96vw;
+      box-shadow: 0 24px 64px #00000088;
+      overflow: hidden;
+      animation: mpop .22s cubic-bezier(.34, 1.56, .64, 1)
+    }
+
+    @keyframes mpop {
+      from {
+        opacity: 0;
+        transform: scale(.92) translateY(16px)
+      }
+
+      to {
+        opacity: 1;
+        transform: none
+      }
+    }
+
+    .modal-hdr {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 20px;
+      background: var(--s3);
+      border-bottom: 1px solid var(--b2)
+    }
+
+    .modal-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: #4d9fff18;
+      border: 1px solid #4d9fff33;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0
+    }
+
+    .modal-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text)
+    }
+
+    .modal-sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace
+    }
+
+    .modal-body {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px
+    }
+
+    .inp-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px
+    }
+
+    .inp-label {
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 7px
+    }
+
+    .inp-badge {
+      background: var(--b2);
+      border: 1px solid var(--b3);
+      padding: 1px 7px;
+      border-radius: 6px;
+      font-size: 10px;
+      color: var(--stack)
+    }
+
+    .inp-field {
+      background: #04050c;
+      border: 1px solid var(--b2);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s;
+      width: 100%
+    }
+
+    .inp-field:focus {
+      border-color: var(--stack);
+      box-shadow: 0 0 0 3px #4d9fff18
+    }
+
+    .inp-field::placeholder {
+      color: var(--dim)
+    }
+
+    .modal-footer {
+      display: flex;
+      gap: 9px;
+      padding: 14px 20px;
+      background: var(--s3);
+      border-top: 1px solid var(--b2);
+      justify-content: flex-end
+    }
+
+    .modal-run {
+      background: linear-gradient(135deg, #4d9fff, #6457f5);
+      color: #fff;
+      padding: 9px 22px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      font-family: 'Inter', sans-serif;
+      transition: transform .15s
+    }
+
+    .modal-run:hover {
+      transform: translateY(-1px)
+    }
+
+    .modal-cancel {
+      background: transparent;
+      border: 1px solid var(--b2);
+      color: var(--muted);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      font-family: 'Inter', sans-serif
+    }
+
+    .modal-cancel:hover {
+      border-color: var(--b3);
+      color: var(--text)
+    }
+
+    .scanner-hint {
+      background: #4d9fff0a;
+      border: 1px solid #4d9fff22;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      line-height: 1.7
+    }
+
+    .scanner-hint code {
+      color: var(--stack)
+    }
+
+    .root {
+      display: grid;
+      grid-template-rows: 52px 1fr 26px;
+      height: 100vh
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 310px 1fr 1fr 1fr 1fr;
+      grid-template-rows: 1fr 164px;
+      overflow: hidden
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 14px;
+      background: var(--s1);
+      border-bottom: 1px solid var(--b2);
+      z-index: 100
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--stack);
+      flex-shrink: 0
+    }
+
+    .brand-icon {
+      width: 26px;
+      height: 26px;
+      border: 2px solid var(--stack);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px
+    }
+
+    .free-badge {
+      background: #22c87e18;
+      color: var(--con);
+      border: 1px solid #22c87e33;
+      padding: 3px 10px;
+      border-radius: 10px;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace
+    }
+
+    .vsep {
+      width: 1px;
+      height: 22px;
+      background: var(--b2);
+      flex-shrink: 0
+    }
+
+    .psel {
+      padding: 6px 10px;
+      background: var(--s3);
+      border: 1px solid var(--b2);
+      border-radius: 7px;
+      color: var(--text);
+      font-size: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      cursor: pointer;
+      outline: none;
+      max-width: 148px
+    }
+
+    .psel option {
+      background: var(--s1)
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 15px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      font-family: 'Inter', sans-serif;
+      transition: all .15s;
+      flex-shrink: 0;
+      white-space: nowrap
+    }
+
+    .btn-run {
+      background: linear-gradient(135deg, #4d9fff, #6457f5);
+      color: #fff;
+      box-shadow: 0 2px 16px #4d9fff28
+    }
+
+    .btn-run:hover:not(:disabled) {
+      transform: translateY(-1px)
+    }
+
+    .btn-run:disabled {
+      background: var(--s4);
+      color: var(--muted);
+      box-shadow: none;
+      cursor: not-allowed
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--b2);
+      color: var(--muted)
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      border-color: var(--b3);
+      color: var(--text)
+    }
+
+    .btn-ghost:disabled {
+      opacity: .3;
+      cursor: not-allowed
+    }
+
+    .btn-rst {
+      background: transparent;
+      border: 1px solid var(--b2);
+      color: var(--muted)
+    }
+
+    .btn-rst:hover {
+      border-color: #ef444455;
+      color: var(--gc)
+    }
+
+    .spd-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace
+    }
+
+    .spd-row input {
+      width: 68px;
+      accent-color: var(--stack);
+      cursor: pointer
+    }
+
+    #spdLbl {
+      color: var(--text)
+    }
+
+    .stpctr {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace
+    }
+
+    .stp-track {
+      width: 64px;
+      height: 3px;
+      background: var(--b2);
+      border-radius: 2px;
+      overflow: hidden
+    }
+
+    .stp-fill {
+      height: 100%;
+      border-radius: 2px;
+      background: linear-gradient(90deg, var(--stack), var(--meta));
+      width: 0%;
+      transition: width .3s ease
+    }
+
+    #stpTxt {
+      color: var(--muted)
+    }
+
+    .epill {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--s3);
+      border: 1px solid var(--b1);
+      border-radius: 20px;
+      padding: 5px 12px;
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace
+    }
+
+    .edot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dim);
+      transition: background .3s
+    }
+
+    .edot.running {
+      background: var(--con);
+      box-shadow: 0 0 7px var(--con);
+      animation: dp .8s ease-in-out infinite
+    }
+
+    .edot.done {
+      background: var(--stack)
+    }
+
+    .edot.error {
+      background: var(--gc)
+    }
+
+    @keyframes dp {
+
+      0%,
+      100% {
+        opacity: 1
+      }
+
+      50% {
+        opacity: .25
+      }
+    }
+
+    #etxt {
+      color: var(--muted)
+    }
+
+    .editor-panel {
+      grid-column: 1;
+      grid-row: 1/3;
+      display: flex;
+      flex-direction: column;
+      background: var(--s1);
+      border-right: 1px solid var(--b2);
+      overflow: hidden
+    }
+
+    .phdr {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 11px;
+      background: var(--s2);
+      border-bottom: 1px solid var(--b1);
+      flex-shrink: 0
+    }
+
+    .phdot {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex-shrink: 0
+    }
+
+    .phtitle {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .7px
+    }
+
+    .phbadge {
+      margin-left: auto;
+      font-size: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 10px
+    }
+
+    .editor-body {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+      background: #04050c
+    }
+
+    .exec-hl { display: none; }
+    #codeInput { display: none; }
+
+    .efoot {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 4px 10px;
+      background: #04050c;
+      border-top: 1px solid var(--b1);
+      font-size: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--dim);
+      flex-shrink: 0
+    }
+
+    .mzone {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-right: 1px solid var(--b1)
+    }
+
+    .mzone:last-child {
+      border-right: none
+    }
+
+    .zone-stack {
+      grid-column: 2;
+      grid-row: 1
+    }
+
+    .zone-heap {
+      grid-column: 3;
+      grid-row: 1
+    }
+
+    .zone-meta {
+      grid-column: 4;
+      grid-row: 1
+    }
+
+    .zone-code {
+      grid-column: 5;
+      grid-row: 1
+    }
+
+    .zone-con {
+      grid-column: 2/6;
+      grid-row: 2;
+      border-top: 1px solid var(--b2);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden
+    }
+
+    .mscroll {
+      flex: 1;
+      padding: 7px;
+      overflow-y: auto;
+      overflow-x: hidden
+    }
+
+    .mscroll::-webkit-scrollbar {
+      width: 3px
+    }
+
+    .mscroll::-webkit-scrollbar-thumb {
+      background: var(--b2);
+      border-radius: 2px
+    }
+
+    .progrow {
+      padding: 4px 9px 5px;
+      flex-shrink: 0
+    }
+
+    .ptrak {
+      height: 3px;
+      background: var(--b1);
+      border-radius: 2px;
+      overflow: hidden
+    }
+
+    .pfill {
+      height: 100%;
+      border-radius: 2px;
+      width: 0%;
+      transition: width .5s cubic-bezier(.4, 0, .2, 1)
+    }
+
+    .pc-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 9px;
+      background: var(--s2);
+      border-bottom: 1px solid var(--b1);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      flex-shrink: 0
+    }
+
+    .pc-lbl {
+      color: var(--dim)
+    }
+
+    .pc-v {
+      color: var(--con);
+      font-weight: 700
+    }
+
+    .pc-ph {
+      color: var(--muted);
+      margin-left: auto;
+      font-size: 10px
+    }
+
+    .empty-zone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 7px;
+      color: var(--dim);
+      font-size: 11px;
+      text-align: center;
+      line-height: 1.7;
+      padding: 16px
+    }
+
+    .ezi {
+      font-size: 26px;
+      opacity: .2
+    }
+
+    .sf {
+      border: 1px solid var(--b2);
+      border-radius: 8px;
+      margin-bottom: 5px;
+      overflow: hidden;
+      animation: sfin .22s cubic-bezier(.34, 1.56, .64, 1) both
+    }
+
+    @keyframes sfin {
+      from {
+        opacity: 0;
+        transform: translateY(-9px) scale(.96)
+      }
+
+      to {
+        opacity: 1;
+        transform: none
+      }
+    }
+
+    .sf.top {
+      border-color: #4d9fff30;
+      box-shadow: 0 0 0 1px #4d9fff14
+    }
+
+    .sf.popping {
+      animation: sfout .2s ease forwards
+    }
+
+    @keyframes sfout {
+      to {
+        opacity: 0;
+        transform: translateY(-8px) scale(.93)
+      }
+    }
+
+    .sfh {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      background: var(--s3);
+      cursor: pointer
+    }
+
+    .sfr {
+      font-size: 9px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      padding: 1px 5px;
+      border-radius: 4px;
+      flex-shrink: 0
+    }
+
+    .sfn {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--stack)
+    }
+
+    .sfret {
+      font-size: 10px;
+      color: var(--muted);
+      margin-left: auto
+    }
+
+    .caret {
+      font-size: 11px;
+      color: var(--dim);
+      transition: transform .16s;
+      flex-shrink: 0
+    }
+
+    .caret.o {
+      transform: rotate(90deg)
+    }
+
+    .sfb {
+      padding: 6px 9px;
+      background: var(--s1);
+      border-top: 1px solid var(--b1)
+    }
+
+    .lrow {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      border-bottom: 1px solid var(--b1)
+    }
+
+    .lrow:last-child {
+      border: none
+    }
+
+    .lt {
+      color: var(--code);
+      min-width: 54px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .ln2 {
+      color: var(--text);
+      min-width: 48px
+    }
+
+    .leq {
+      color: var(--dim)
+    }
+
+    .lv {
+      color: var(--heap)
+    }
+
+    .lr {
+      color: var(--stack);
+      cursor: pointer;
+      text-decoration: underline dotted
+    }
+
+    .lr:hover {
+      color: var(--warn)
+    }
+
+    .lnull {
+      color: var(--dim)
+    }
+
+    .hreg {
+      margin-bottom: 9px
+    }
+
+    .rlbl {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      padding: 2px 3px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid var(--b1);
+      display: flex;
+      align-items: center;
+      gap: 4px
+    }
+
+    .rlbl::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0
+    }
+
+    .eden-l {
+      color: #22c87e77
+    }
+
+    .old-l {
+      color: #ef444477
+    }
+
+    .ho {
+      border: 1px solid var(--b2);
+      border-radius: 8px;
+      margin-bottom: 5px;
+      overflow: hidden;
+      position: relative;
+      animation: hoin .25s cubic-bezier(.34, 1.56, .64, 1) both
+    }
+
+    @keyframes hoin {
+      from {
+        opacity: 0;
+        transform: scale(.93)
+      }
+
+      to {
+        opacity: 1;
+        transform: none
+      }
+    }
+
+    .ho.gc-marked {
+      border-color: #ef444455
+    }
+
+    .ho.gc-freed {
+      animation: gcfree .45s ease forwards
+    }
+
+    @keyframes gcfree {
+      to {
+        opacity: 0;
+        transform: scale(.84)
+      }
+    }
+
+    .hoh {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      background: var(--s3);
+      cursor: pointer
+    }
+
+    .hoaddr {
+      font-size: 10px;
+      color: var(--dim);
+      font-family: 'JetBrains Mono', monospace
+    }
+
+    .hotype {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--heap)
+    }
+
+    .horefs {
+      font-size: 10px;
+      color: var(--dim);
+      margin-left: auto;
+      padding: 1px 5px;
+      background: var(--b1);
+      border-radius: 8px
+    }
+
+    .hoab {
+      position: absolute;
+      top: 0;
+      right: 0;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 0 8px 0 4px
+    }
+
+    .ab-ok {
+      background: #22c87e14;
+      color: var(--con)
+    }
+
+    .ab-gc {
+      background: #ef444414;
+      color: var(--gc)
+    }
+
+    .hob {
+      padding: 6px 9px;
+      background: var(--s1);
+      border-top: 1px solid var(--b1)
+    }
+
+    .hof {
+      display: flex;
+      gap: 6px;
+      padding: 2px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      border-bottom: 1px solid var(--b1)
+    }
+
+    .hof:last-child {
+      border: none
+    }
+
+    .hofn {
+      color: var(--muted);
+      min-width: 58px
+    }
+
+    .hofv {
+      color: var(--heap)
+    }
+
+    .hofr {
+      color: var(--stack)
+    }
+
+    .mc {
+      border: 1px solid var(--b2);
+      border-radius: 8px;
+      margin-bottom: 5px;
+      overflow: hidden;
+      animation: sfin .2s ease both
+    }
+
+    .mch {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      background: var(--s3);
+      cursor: pointer
+    }
+
+    .mcn {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--meta)
+    }
+
+    .mck {
+      font-size: 10px;
+      color: var(--dim);
+      padding: 1px 6px;
+      background: var(--b1);
+      border-radius: 8px;
+      margin-left: auto
+    }
+
+    .mcb {
+      padding: 6px 9px;
+      background: var(--s1);
+      border-top: 1px solid var(--b1)
+    }
+
+    .mcm {
+      display: flex;
+      gap: 4px;
+      padding: 2px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      border-bottom: 1px solid var(--b1)
+    }
+
+    .mcm:last-child {
+      border: none
+    }
+
+    .mmr {
+      color: var(--code);
+      min-width: 34px
+    }
+
+    .mmn {
+      color: var(--text)
+    }
+
+    .mmp {
+      color: var(--muted)
+    }
+
+    .mcs {
+      margin-top: 5px;
+      padding-top: 5px;
+      border-top: 1px dashed var(--b2)
+    }
+
+    .msl {
+      font-size: 9px;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: .6px;
+      margin-bottom: 3px
+    }
+
+    .msr {
+      display: flex;
+      gap: 5px;
+      padding: 2px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px
+    }
+
+    .msrt {
+      color: var(--warn)
+    }
+
+    .msrn {
+      color: var(--meta)
+    }
+
+    .msrv {
+      color: var(--heap);
+      margin-left: auto
+    }
+
+    .cstabs {
+      display: flex;
+      background: var(--s2);
+      border-bottom: 1px solid var(--b1);
+      flex-shrink: 0
+    }
+
+    .cstab {
+      padding: 5px 12px;
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all .15s
+    }
+
+    .cstab.on {
+      color: var(--code);
+      border-bottom-color: var(--code)
+    }
+
+    .csm {
+      border: 1px solid var(--b2);
+      border-radius: 8px;
+      margin-bottom: 5px;
+      overflow: hidden;
+      animation: sfin .2s ease both
+    }
+
+    .csmh {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      background: var(--s3);
+      cursor: pointer
+    }
+
+    .csmn {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--code)
+    }
+
+    .csmc {
+      font-size: 10px;
+      color: var(--dim);
+      margin-left: auto
+    }
+
+    .bcrow {
+      display: flex;
+      gap: 6px;
+      padding: 3px 9px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      border-bottom: 1px solid var(--b1)
+    }
+
+    .bcrow:last-child {
+      border: none
+    }
+
+    .bcrow.cur {
+      background: #06c4d015;
+      border-left: 2px solid var(--code)
+    }
+
+    .bcoff {
+      color: var(--dim);
+      min-width: 26px
+    }
+
+    .bcop {
+      color: var(--code);
+      min-width: 90px
+    }
+
+    .bcarg {
+      color: var(--muted)
+    }
+
+    .logrow {
+      display: flex;
+      gap: 7px;
+      padding: 2px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      border-bottom: 1px solid var(--b1)
+    }
+
+    .lidx {
+      color: var(--dim);
+      min-width: 26px
+    }
+
+    .ltype {
+      min-width: 88px;
+      font-weight: 600
+    }
+
+    .ldesc {
+      color: var(--muted)
+    }
+
+    .con-hdr {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      background: var(--s2);
+      border-bottom: 1px solid var(--b1);
+      flex-shrink: 0
+    }
+
+    .con-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 11px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      line-height: 1.7
+    }
+
+    .con-body::-webkit-scrollbar {
+      width: 3px
+    }
+
+    .clog {
+      display: flex;
+      gap: 9px;
+      padding: 1px 0;
+      align-items: baseline
+    }
+
+    .clogt {
+      color: var(--dim);
+      font-size: 10px;
+      min-width: 52px;
+      flex-shrink: 0
+    }
+
+    .clogm {
+      color: var(--text);
+      word-break: break-all
+    }
+
+    .clogm.ok {
+      color: var(--con)
+    }
+
+    .clogm.err {
+      color: var(--gc)
+    }
+
+    .clogm.warn {
+      color: var(--warn)
+    }
+
+    .clogm.info {
+      color: var(--stack)
+    }
+
+    .clogm.sys {
+      color: var(--meta)
+    }
+
+    .sbar {
+      display: flex;
+      align-items: center;
+      background: var(--s1);
+      border-top: 1px solid var(--b2);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      overflow: hidden
+    }
+
+    .sseg {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 11px;
+      height: 100%;
+      border-right: 1px solid var(--b1);
+      color: var(--muted);
+      white-space: nowrap
+    }
+
+    .sv {
+      color: var(--text);
+      font-weight: 600
+    }
+
+    .slog {
+      flex: 1;
+      padding: 0 11px;
+      color: var(--muted);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis
+    }
+  </style>
+</head>
+
+<body>
+  <div class="root">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" id="brandIcon">⚡</div><span id="brandText">Universal Code Visualizer</span>
+      </div>
+      <span class="free-badge">✓ FREE — No API Key</span>
+      <div class="vsep"></div>
+      <select class="psel" id="langSel" onchange="changeLang(this.value)" style="width: 140px; font-weight: bold; color: var(--code);">
+        <option value="java">☕ Java</option>
+        <option value="javascript">⚡ JavaScript</option>
+        <option value="c">⚙️ C / C++</option>
+        <option value="python">🐍 Python</option>
+      </select>
+      <div class="vsep"></div>
+      <select class="psel" id="psel" onchange="loadPreset(this.value)">
+        <option value="">— Load Preset —</option>
+        <option value="hello">Hello World</option>
+        <option value="person">OOP / Person</option>
+        <option value="fib">Fibonacci</option>
+        <option value="gc">GC Demo</option>
+        <option value="exc">Exceptions</option>
+        <option value="stat">Static Fields</option>
+        <option value="loops">Loops</option>
+        <option value="scanner">Scanner Input</option>
+      </select>
+      <div class="vsep"></div>
+      <button class="btn btn-run" id="runBtn" onclick="startRun()">▶ Run</button>
+      <button class="btn btn-ghost" id="stepBtn" onclick="doStep()" disabled>⊢ Step</button>
+      <button class="btn btn-rst" onclick="hardReset()">↺ Reset</button>
+      <div class="vsep"></div>
+      <button class="btn btn-ghost" id="themeBtn" onclick="toggleTheme()"
+        style="padding:7px;width:32px;display:flex;justify-content:center;font-size:14px"
+        title="Toggle Theme">☀️</button>
+      <div class="vsep"></div>
+      <div class="spd-row">
+        Speed
+        <input type="range" id="spdRange" min="1" max="10" value="5"
+          oninput="document.getElementById('spdLbl').textContent=this.value+'x';SIM_SPD=+this.value">
+        <span id="spdLbl">5x</span>
+      </div>
+      <div class="stpctr">
+        <span id="stpTxt">0/0</span>
+        <div class="stp-track">
+          <div class="stp-fill" id="stpFill"></div>
+        </div>
+      </div>
+      <div class="epill">
+        <div class="edot" id="edot"></div>
+        <span id="etxt">Idle</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div class="editor-panel">
+        <div class="phdr">
+          <div class="phdot" style="background:var(--code)"></div>
+          <span class="phtitle" style="color:var(--code)">Source Editor</span>
+          <span class="phbadge" id="langBadge" style="background:#06c4d014;color:var(--code);border:1px solid #06c4d025">Java 21</span>
+        </div>
+        <div class="editor-body">
+          <div id="editorWrap" style="flex:1; overflow:hidden;"></div>
+          <textarea id="codeInput" style="display:none;"></textarea>
+        </div>
+        <div class="efoot">
+          <span id="curLbl" style="color:var(--muted)">Ln 1 Col 1</span>
+          <span>│</span><span id="chLbl">0 ch</span>
+          <span>│</span><span id="lnLbl">1 ln</span>
+        </div>
+      </div>
+
+      <div class="mzone zone-stack">
+        <div class="phdr">
+          <div class="phdot" style="background:var(--stack)"></div>
+          <span class="phtitle" style="color:var(--stack)">Stack</span>
+          <span class="phbadge" style="background:#4d9fff14;color:var(--stack);border:1px solid #4d9fff22"
+            id="stackBdg">0 frames</span>
+        </div>
+        <div class="pc-bar">
+          <span class="pc-lbl">PC →</span><span class="pc-v" id="pcV">—</span>
+          <span class="pc-ph" id="pcPh">Thread: main</span>
+        </div>
+        <div class="progrow">
+          <div class="ptrak">
+            <div class="pfill" id="stackPB" style="background:var(--stack)"></div>
+          </div>
+        </div>
+        <div class="mscroll" id="stackEl">
+          <div class="empty-zone">
+            <div class="ezi">⬚</div>Stack empty<br>method calls push frames here
+          </div>
+        </div>
+      </div>
+
+      <div class="mzone zone-heap">
+        <div class="phdr">
+          <div class="phdot" style="background:var(--heap)"></div>
+          <span class="phtitle" style="color:var(--heap)">Heap</span>
+          <span class="phbadge" style="background:#ff8f3f14;color:var(--heap);border:1px solid #ff8f3f22" id="heapBdg">0
+            objects</span>
+          <span style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;margin-left:4px"
+            id="heapSz">0B</span>
+        </div>
+        <div class="progrow" style="padding-top:8px">
+          <div class="ptrak">
+            <div class="pfill" id="heapPB" style="background:var(--heap)"></div>
+          </div>
+        </div>
+        <div class="mscroll" id="heapEl">
+          <div class="empty-zone">
+            <div class="ezi">◫</div>Heap empty<br><span style="color:var(--heap)">new</span> allocates objects here
+          </div>
+        </div>
+      </div>
+
+      <div class="mzone zone-meta">
+        <div class="phdr">
+          <div class="phdot" style="background:var(--meta)"></div>
+          <span class="phtitle" style="color:var(--meta)">Metaspace</span>
+          <span class="phbadge" style="background:#a855f714;color:var(--meta);border:1px solid #a855f722" id="metaBdg">0
+            classes</span>
+        </div>
+        <div class="progrow" style="padding-top:8px">
+          <div class="ptrak">
+            <div class="pfill" id="metaPB" style="background:var(--meta)"></div>
+          </div>
+        </div>
+        <div class="mscroll" id="metaEl">
+          <div class="empty-zone">
+            <div class="ezi">◈</div>Metaspace empty
+          </div>
+        </div>
+      </div>
+
+      <div class="mzone zone-code">
+        <div class="phdr">
+          <div class="phdot" style="background:var(--code)"></div>
+          <span class="phtitle" style="color:var(--code)">Code Segment</span>
+          <span class="phbadge" style="background:#06c4d014;color:var(--code);border:1px solid #06c4d025"
+            id="codeBdg">—</span>
+        </div>
+        <div class="cstabs">
+          <button class="cstab on" id="cst-bc" onclick="switchCT('bc')">Bytecode</button>
+          <button class="cstab" id="cst-log" onclick="switchCT('log')">Step Log</button>
+        </div>
+        <div class="mscroll" id="codeEl" style="flex:1">
+          <div class="empty-zone">
+            <div class="ezi">⌥</div>Bytecode after run
+          </div>
+        </div>
+        <div class="mscroll" id="logEl" style="flex:1;display:none"></div>
+      </div>
+
+      <div class="zone-con">
+        <div class="con-hdr">
+          <div class="phdot" style="background:var(--con)"></div>
+          <span class="phtitle"
+            style="color:var(--con);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.7px">Console
+            Output</span>
+          <span class="phbadge"
+            style="background:#22c87e14;color:var(--con);border:1px solid #22c87e22;margin-left:5px">stdout</span>
+          <button onclick="clearCon()"
+            style="margin-left:auto;background:transparent;border:1px solid var(--b2);color:var(--muted);padding:2px 8px;border-radius:5px;font-size:10px;cursor:pointer;font-family:'JetBrains Mono',monospace"
+            onmouseover="this.style.color='var(--gc)'" onmouseout="this.style.color='var(--muted)'">clear</button>
+        </div>
+        <div class="con-body" id="conEl">
+          <div style="color:var(--dim);font-size:11px">Waiting for execution…</div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="sbar">
+      <div class="sseg">Stack <span class="sv" id="sbStack">0</span></div>
+      <div class="sseg">Heap <span class="sv" id="sbHeap">0</span></div>
+      <div class="sseg">Classes <span class="sv" id="sbMeta">0</span></div>
+      <div class="sseg">GC runs <span class="sv" id="sbGC">0</span></div>
+      <div class="sseg">Step <span class="sv" id="sbStep">—</span></div>
+      <div class="slog" id="sbLog"><span style="color:var(--con)">Ready</span> — paste Java code and click ▶ Run</div>
+    </footer>
+  </div>
+
+  <script src="lexer.js?v=2"></script>
+  <script src="parser.js?v=2"></script>
+  <script src="interpreter.js?v=2"></script>
+  <script>
+    // ══════════════════════════════════════════════
+    //  PRESETS
+    // ══════════════════════════════════════════════
+    const PRESETS = {
+      hello: `public class HelloWorld {
+    public static void main(String[] args) {
+        String msg = "Hello, JVM!";
+        int x = 10;
+        int y = 20;
+        int sum = add(x, y);
+        System.out.println(msg);
+        System.out.println("Sum = " + sum);
+    }
+    static int add(int a, int b) {
+        return a + b;
+    }
+}`,
+      person: `public class Person {
+    private String name;
+    private int age;
+ 
+    public Person(String name, int age) {
+        this.name = name;
+        this.age = age;
+    }
+ 
+    public void greet() {
+        System.out.println("Hello, I'm " + name + ", age " + age);
+    }
+ 
+    public static void main(String[] args) {
+        Person p1 = new Person("Alice", 25);
+        Person p2 = new Person("Bob", 30);
+ 
+        p1.greet();
+        p2.greet();
+ 
+        p1 = null;
+    }
+}`,
+      fib: `public class Fibonacci {
+    public static void main(String[] args) {
+        for (int i = 0; i <= 5; i++) {
+            int r = fib(i);
+            System.out.println("fib(" + i + ") = " + r);
+        }
+    }
+    static int fib(int n) {
+        if (n <= 1) return n;
+        return fib(n - 1) + fib(n - 2);
+    }
+}`,
+      gc: `public class GCDemo {
+    String tag;
+    GCDemo(String tag) { this.tag = tag; }
+    public static void main(String[] args) {
+        GCDemo a = new GCDemo("Alpha");
+        GCDemo b = new GCDemo("Beta");
+        GCDemo c = new GCDemo("Gamma");
+        System.out.println("Created: " + a.tag + ", " + b.tag + ", " + c.tag);
+        b = null;
+        c = null;
+        System.out.println("b and c set to null — eligible for GC");
+        GCDemo d = new GCDemo("Delta");
+        System.out.println("New object: " + d.tag);
+    }
+}`,
+      exc: `public class ExcDemo {
+    static int divide(int a, int b) {
+        if (b == 0) throw new ArithmeticException("/ by zero");
+        return a / b;
+    }
+    public static void main(String[] args) {
+        try {
+            System.out.println("10/2 = " + divide(10, 2));
+            System.out.println("5/0 = " + divide(5, 0));
+        } catch (ArithmeticException e) {
+            System.out.println("CAUGHT: " + e.getMessage());
+        } finally {
+            System.out.println("finally block runs");
+        }
+    }
+}`,
+      stat: `public class StaticDemo {
+    static int count = 0;
+    static final String BRAND = "JVM-Lab";
+    String label;
+    StaticDemo(String label) {
+        count++;
+        this.label = label;
+    }
+    static void status() {
+        System.out.println(BRAND + " count=" + count);
+    }
+    public static void main(String[] args) {
+        StaticDemo.status();
+        StaticDemo a = new StaticDemo("Alpha");
+        StaticDemo b = new StaticDemo("Beta");
+        StaticDemo.status();
+        System.out.println(a.label + " " + b.label);
+    }
+}`,
+      loops: `public class LoopsDemo {
+    public static void main(String[] args) {
+        int sum = 0;
+        for (int i = 1; i <= 5; i++) {
+            sum += i;
+            System.out.println("i=" + i + " sum=" + sum);
+        }
+        System.out.println("Total: " + sum);
+    }
+}`,
+      scanner: `import java.util.Scanner;
+ 
+public class ScannerDemo {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+ 
+        System.out.print("Enter your name: ");
+        String name = sc.nextLine();
+ 
+        System.out.print("Enter your age: ");
+        int age = sc.nextInt();
+ 
+        System.out.print("Enter a number to double: ");
+        int num = sc.nextInt();
+ 
+        System.out.println("Hello, " + name + "!");
+        System.out.println("In 10 years you will be " + (age + 10));
+        System.out.println(num + " doubled is " + (num * 2));
+ 
+        sc.close();
+    }
+}`
+    };
+
+    const PRESETS_JS = {
+      hello: `let x = 15;\nlet y = 7;\nconsole.log("Max value is: " + Math.max(x, y));\nfor(let i = 0; i < 3; i++) {\n   console.log("Loop: " + i);\n}`,
+      loops: `let sum = 0;\nfor (let i = 1; i <= 5; i++) {\n  sum += i;\n  console.log("i=" + i + " sum=" + sum);\n}\nconsole.log("Total: " + sum);`
+    };
+    const PRESETS_C = {
+      hello: `#include <stdio.h>\n\nint main() {\n   int a = 10;\n   int b = 20;\n   int sum = a + b;\n   printf("Sum is: " + sum);\n   return 0;\n}`,
+      loops: `#include <stdio.h>\n\nint main() {\n   int sum = 0;\n   for(int i=1; i<=5; i++) {\n      sum += i;\n      printf("i=" + i + " sum=" + sum);\n   }\n   return 0;\n}`
+    };
+    const PRESETS_PY = {
+      hello: `def main():\n    x = 42\n    print("Hello from Python! x=" + str(x))\n\nmain()`,
+      loops: `def main():\n    sum = 0\n    for i in range(5):\n        sum = sum + i\n        print("i=" + str(i) + " sum=" + str(sum))\n\nmain()`
+    };
+
+    // ══════════════════════════════════════════════
+    //  RUNTIME STATE
+    // ══════════════════════════════════════════════
+    function mkST() {
+      return {
+        stack: [], heap: [], meta: [], code: [], conLines: [], stepLog: [],
+        steps: [], idx: 0, gcRuns: 0, running: false, stepMode: false,
+        heapSz: 0, addrC: 0x1000, hIdC: 1,
+        // runtime values for simulation
+        vars: {},   // varName -> {type,val,hid?}
+        heapObjs: {} // hid -> {fields map}
+      };
+    }
+    let ST = mkST(), SIM_SPD = 5, execTmr = null, codeTab = 'bc';
+
+    // ══════════════════════════════════════════════
+    //  EDITOR
+    // ══════════════════════════════════════════════
+    let editor;
+    document.addEventListener("DOMContentLoaded", () => {
+      editor = CodeMirror(document.getElementById("editorWrap"), {
+        mode: "text/x-java",
+        theme: "default",
+        lineNumbers: true,
+        matchBrackets: true,
+        autoCloseBrackets: true,
+        indentUnit: 4,
+        gutters: ["breakpoints", "CodeMirror-linenumbers"],
+        value: PRESETS.person
+      });
+
+      editor.on("gutterClick", function(cm, n) {
+        var info = cm.lineInfo(n);
+        cm.setGutterMarker(n, "breakpoints", info.gutterMarkers ? null : makeMarker());
+      });
+
+      editor.on("cursorActivity", function() {
+        var pos = editor.getCursor();
+        document.getElementById('curLbl').textContent = `Ln ${pos.line + 1} Col ${pos.ch + 1}`;
+      });
+
+      editor.on("change", function() {
+        document.getElementById('chLbl').textContent = editor.getValue().length + ' ch';
+        document.getElementById('lnLbl').textContent = editor.lineCount() + ' ln';
+        document.getElementById('codeInput').value = editor.getValue();
+      });
+      document.getElementById('codeInput').value = PRESETS.person;
+      setTimeout(() => editor.refresh(), 100);
+    });
+
+    function makeMarker() {
+      var marker = document.createElement("div");
+      marker.innerHTML = "●";
+      marker.className = "breakpoint";
+      return marker;
+    }
+
+    function hasBreakpoint(line) {
+      if (!editor) return false;
+      var info = editor.lineInfo(line - 1);
+      return info && info.gutterMarkers && info.gutterMarkers.breakpoints;
+    }
+
+    function loadPreset(name) {
+      if (!name) return;
+      const lang = document.getElementById('langSel').value;
+      let code = '';
+      if (lang === 'javascript') code = PRESETS_JS[name];
+      else if (lang === 'c') code = PRESETS_C[name];
+      else if (lang === 'python') code = PRESETS_PY[name];
+      else code = PRESETS[name];
+
+      if (code) {
+          editor.setValue(code);
+          hardReset();
+          setLog('<span style="color:var(--con)">Loaded:</span> ' + name);
+      }
+      document.getElementById('psel').value = '';
+    }
+
+    let lastHlLine = null;
+    function hlLine(n) {
+      if (!n || !editor) return;
+      if (lastHlLine !== null) {
+        editor.removeLineClass(lastHlLine, 'background', 'exec-hl-cm');
+      }
+      lastHlLine = n - 1;
+      editor.addLineClass(lastHlLine, 'background', 'exec-hl-cm');
+      
+      const t = editor.charCoords({line: lastHlLine, ch: 0}, "local").top;
+      const h = editor.getScrollerElement().offsetHeight;
+      editor.scrollTo(null, t - h / 2 + 10);
+    }
+    
+    function clearHlLine() {
+      if (lastHlLine !== null && editor) {
+        editor.removeLineClass(lastHlLine, 'background', 'exec-hl-cm');
+        lastHlLine = null;
+      }
+    }
+
+    // ══════════════════════════════════════════════
+    //  JAVA SIMULATOR — local, no API
+    // ══════════════════════════════════════════════
+
+    /**
+     * Tokenise src into a flat list of statements with their line numbers.
+     * Returns { classes, mainStmts }
+     */
+    // ══════════════════════════════════════════════
+    //  SCANNER / INPUT DETECTION
+    // ══════════════════════════════════════════════
+
+    /**
+     * Scans source for Scanner.nextXxx() calls and returns an ordered list:
+     * [{ varName, method, type, prompt, lineNo }]
+     */
+    function detectScannerInputs(src) {
+      const inputs = [];
+      const lines = src.split('\n');
+
+      // Find the Scanner variable name(s): Scanner sc = new Scanner(...)
+      const scannerVars = new Set();
+      const scanRe = /Scanner\s+(\w+)\s*=\s*new\s+Scanner/g;
+      let m;
+      while ((m = scanRe.exec(src)) !== null) scannerVars.add(m[1]);
+      if (!scannerVars.size) return inputs; // no Scanner used
+
+      // Find preceding System.out.print for a nice prompt label
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim();
+        for (const sv of scannerVars) {
+          // Match: type varName = sc.nextXxx();   or   type varName = sc.next();
+          const assignRe = new RegExp(
+            '(\\w[\\w<>]*)\\s+(\\w+)\\s*=\\s*' + sv + '\\.(next\\w*)\\s*\\(\\)\\s*;');
+          const am = trimmed.match(assignRe);
+          if (am) {
+            const [, jType, varName, method] = am;
+            // Look back for a print prompt on the previous non-blank line
+            let prompt = varName;
+            for (let j = idx - 1; j >= Math.max(0, idx - 3); j--) {
+              const prev = lines[j].trim();
+              const pm = prev.match(/System\.out\.print(?:ln)?\s*\(\s*"([^"]+)"\s*\)/);
+              if (pm) { prompt = pm[1].replace(/:\s*$/, '').trim(); break; }
+            }
+            const inputType = method === 'nextInt' ? 'int'
+              : method === 'nextDouble' ? 'double'
+                : method === 'nextLong' ? 'long'
+                  : method === 'nextBoolean' ? 'boolean'
+                    : 'String';
+            inputs.push({ varName, method, jType, inputType, prompt, line: idx + 1 });
+            break;
+          }
+        }
+      });
+      return inputs;
+    }
+
+    /**
+     * Show modal asking user for Scanner inputs.
+     * Calls onSubmit(values: { varName -> stringValue }) when user clicks Run.
+     */
+    function showInputModal(inputs, onSubmit, onCancel) {
+      // Remove any existing modal
+      document.getElementById('scanModal')?.remove();
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.id = 'scanModal';
+
+      const rows = inputs.map((inp, i) => `
+    <div class="inp-group">
+      <label class="inp-label" for="scanInp_${i}">
+        ${esc(inp.prompt)}
+        <span class="inp-badge">${esc(inp.jType)}</span>
+        <span style="color:var(--dim);font-size:10px">→ ${esc(inp.varName)}</span>
+      </label>
+      <input
+        class="inp-field"
+        id="scanInp_${i}"
+        type="${inp.inputType === 'int' || inp.inputType === 'double' || inp.inputType === 'long' ? 'text' : 'text'}"
+        placeholder="${inp.inputType === 'int' || inp.inputType === 'long' ? 'e.g. 42' : inp.inputType === 'double' ? 'e.g. 3.14' : inp.inputType === 'boolean' ? 'true or false' : 'e.g. Alice'}"
+        ${i === 0 ? 'autofocus' : ''}
+      >
+    </div>`).join('');
+
+      backdrop.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-hdr">
+        <div class="modal-icon">⌨</div>
+        <div>
+          <div class="modal-title">Scanner Input Required</div>
+          <div class="modal-sub">Your program reads from System.in — provide values below</div>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="scanner-hint">
+          <code>Scanner sc = new Scanner(System.in)</code> detected.<br>
+          These values will be fed into your program in order, simulating keyboard input.
+        </div>
+        ${rows}
+      </div>
+      <div class="modal-footer">
+        <button class="modal-cancel" id="scanCancel">Cancel</button>
+        <button class="modal-run" id="scanSubmit">▶ Run with inputs</button>
+      </div>
+    </div>`;
+
+      document.body.appendChild(backdrop);
+
+      // Submit on Enter in last field
+      const lastField = backdrop.querySelector(`#scanInp_${inputs.length - 1}`);
+      if (lastField) lastField.addEventListener('keydown', e => {
+        if (e.key === 'Enter') backdrop.querySelector('#scanSubmit').click();
+      });
+      // Also Enter on any field if only one
+      if (inputs.length === 1) {
+        backdrop.querySelector('#scanInp_0')?.addEventListener('keydown', e => {
+          if (e.key === 'Enter') backdrop.querySelector('#scanSubmit').click();
+        });
+      }
+
+      backdrop.querySelector('#scanCancel').onclick = () => {
+        backdrop.remove(); if (onCancel) onCancel();
+      };
+      backdrop.querySelector('#scanSubmit').onclick = () => {
+        const values = {};
+        inputs.forEach((inp, i) => {
+          const raw = (backdrop.querySelector(`#scanInp_${i}`)?.value || '').trim();
+          values[inp.varName] = raw || (inp.inputType === 'int' ? '0' : inp.inputType === 'double' ? '0.0' : '');
+        });
+        backdrop.remove();
+        onSubmit(values);
+      };
+
+      // Click outside cancels
+      backdrop.addEventListener('click', e => {
+        if (e.target === backdrop) { backdrop.remove(); if (onCancel) onCancel(); }
+      });
+    }
+
+    // ══════════════════════════════════════════════
+    //  RUN
+    // ══════════════════════════════════════════════
+    function startRun() {
+      const code = editor.getValue().trim();
+      if (!code) { setLog('<span style="color:var(--gc)">No code</span> — write Java code first'); return; }
+
+      // Detect Scanner inputs BEFORE resetting state
+      const scannerInputs = detectScannerInputs(code);
+
+      if (scannerInputs.length > 0) {
+        // Show input modal, then run with provided values
+        showInputModal(scannerInputs, (userValues) => {
+          doRun(code, Object.values(userValues));
+        }, () => {
+          setLog('<span style="color:var(--muted)">Run cancelled</span>');
+        });
+      } else {
+        doRun(code, []);
+      }
+    }
+
+    function changeLang(lang) {
+      const bIcon = document.getElementById('brandIcon');
+      const bText = document.getElementById('brandText');
+      const bBdg = document.getElementById('langBadge');
+      const psel = document.getElementById('psel');
+      
+      if (lang === 'java') {
+         editor.setOption('mode', 'text/x-java');
+         bBdg.textContent = 'Java 21';
+         bIcon.textContent = '☕';
+         psel.innerHTML = '<option value="">— Load Preset —</option><option value="hello">Hello World</option><option value="person">OOP / Person</option><option value="fib">Fibonacci</option><option value="gc">GC Demo</option><option value="exc">Exceptions</option><option value="stat">Static Fields</option><option value="loops">Loops</option><option value="scanner">Scanner Input</option>';
+         loadPreset('person');
+      } else if (lang === 'javascript') {
+         editor.setOption('mode', 'text/javascript');
+         bBdg.textContent = 'ES6 Node';
+         bIcon.textContent = '⚡';
+         psel.innerHTML = '<option value="">— Load Preset —</option><option value="hello">Math & Loops</option><option value="loops">Loop Demo</option>';
+         loadPreset('hello');
+      } else if (lang === 'c') {
+         editor.setOption('mode', 'text/x-csrc');
+         bBdg.textContent = 'GCC 11';
+         bIcon.textContent = '⚙️';
+         psel.innerHTML = '<option value="">— Load Preset —</option><option value="hello">Variables & Math</option><option value="loops">For Loops</option>';
+         loadPreset('hello');
+      } else if (lang === 'python') {
+         editor.setOption('mode', 'text/x-python');
+         bBdg.textContent = 'Python 3.10';
+         bIcon.textContent = '🐍';
+         psel.innerHTML = '<option value="">— Load Preset —</option><option value="hello">Variables</option><option value="loops">For Loops</option>';
+         loadPreset('hello');
+      }
+    }
+
+    function convertJsToJava(jsCode) {
+        let java = "public class JS_Runtime {\n  public static void main(String[] args) {\n";
+        let modified = jsCode.replace(/console\.log/g, 'System.out.println');
+        modified = modified.replace(/\blet\b/g, 'double');
+        modified = modified.replace(/\bconst\b/g, 'double');
+        modified = modified.replace(/\bvar\b/g, 'double');
+        modified = modified.replace(/===[^=]/g, '==');
+        modified = modified.replace(/!==/g, '!=');
+        java += modified + "\n  }\n}";
+        return java;
+    }
+
+    function convertCToJava(cCode) {
+        let java = "public class C_Runtime {\n";
+        let modified = cCode.replace(/#include\s+<.*?>/g, ''); // strip includes
+        modified = modified.replace(/int\s+main\s*\((.*?)\)/g, 'public static void main(String[] args)');
+        modified = modified.replace(/printf\((.*?)\);/g, 'System.out.println($1);');
+        modified = modified.replace(/return\s+0\s*;/g, 'return;');
+        java += modified + "\n}";
+        return java;
+    }
+
+    function convertPythonToJava(pyCode) {
+        let java = "public class Py_Runtime {\n  public static void main(String[] args) {\n";
+        let lines = pyCode.split('\n');
+        let indentLevel = 0;
+        let vars = new Set();
+
+        for(let line of lines) {
+            if(line.trim() === '' || line.trim().startsWith('def main') || line.trim() === 'main()') continue;
+            
+            let currentIndent = line.search(/\\S/);
+            if(currentIndent === -1) continue;
+            
+            let level = Math.floor(currentIndent / 4);
+            while(indentLevel > level) { java += "}\n"; indentLevel--; }
+            
+            let trimmed = line.trim();
+            if (trimmed.startsWith('print(')) {
+                 let inner = trimmed.substring(6, trimmed.length - 1);
+                 inner = inner.replace(/str\\((.*?)\\)/g, 'String.valueOf($1)');
+                 java += "System.out.println(" + inner + ");\n";
+            } else if (trimmed.startsWith('for ') && trimmed.includes(' in range(')) {
+                 let match = trimmed.match(/for (\\w+) in range\\((.*?)\\):/);
+                 if (match) {
+                     java += "for(double " + match[1] + "=0; " + match[1] + "<" + match[2] + "; " + match[1] + "++) {\n";
+                     indentLevel++;
+                 }
+            } else if (trimmed.includes('=')) {
+                 let varName = trimmed.split(/=|\\+=|-=|\\*=/)[0].trim();
+                 if (!vars.has(varName) && trimmed.indexOf('=') !== -1 && !trimmed.includes('==') && !trimmed.includes('+=')) {
+                     vars.add(varName);
+                     java += "double " + trimmed + ";\n";
+                 } else {
+                     java += trimmed + ";\n";
+                 }
+            } else {
+                 java += trimmed + ";\n";
+            }
+        }
+        while(indentLevel > 0) { java += "}\n"; indentLevel--; }
+        java += "  }\n}\n";
+        return java;
+    }
+
+    function doRun(code, scannerValues) {
+      resetMem(); setRunBtn(true); setExec('running', 'Parsing…');
+      setLog('Parsing Java code locally…');
+      addCon('[ClassLoader] Parsing source…', 'sys');
+
+      // Log provided scanner values to console
+      if (Array.isArray(scannerValues) && scannerValues.length > 0) {
+        addCon('[stdin] Input values: ' + scannerValues.map(v => `"${v}"`).join(', '), 'sys');
+      }
+
+      setTimeout(() => {
+        try {
+          const lang = document.getElementById('langSel').value;
+          let parsedCode = code;
+          if (lang === 'javascript') {
+              parsedCode = convertJsToJava(code);
+          } else if (lang === 'c') {
+              parsedCode = convertCToJava(code);
+          } else if (lang === 'python') {
+              parsedCode = convertPythonToJava(code);
+          }
+          
+          const lexer = new Lexer(parsedCode);
+          const tokens = lexer.tokenize();
+          const parser = new Parser(tokens);
+          const ast = parser.parse();
+          const interpreter = new Interpreter(ast, scannerValues, code);
+          const sim = interpreter.run();
+
+          // Load classes into meta
+          const seenClasses = new Set();
+          sim.classes.forEach(cls => {
+            if (seenClasses.has(cls.name)) return;
+            seenClasses.add(cls.name);
+            ST.meta.push({
+              name: cls.name, kind: 'class', open: true,
+              methods: sim.methods.filter(m => m.name !== 'main' || sim.classes.length > 1),
+              staticFields: sim.statics
+            });
+          });
+
+          // Load bytecode stubs
+          sim.bcStubs.forEach(b => ST.code.push({ ...b }));
+
+          renderMeta(); renderCode();
+          ST.steps = sim.steps; ST.idx = 0; ST.running = true;
+          updStp(); setExec('running', 'Running');
+          document.getElementById('stepBtn').disabled = false;
+          setLog('Simulation loaded — playing ' + ST.steps.length + ' steps…');
+          runAuto();
+        } catch (err) {
+          setRunBtn(false); setExec('error', 'Error');
+          setLog('<span style="color:var(--gc)">Parse error: </span>' + esc(err.message));
+          addCon('Error: ' + err.message, 'err');
+          console.error(err);
+        }
+      }, 100);
+    } // end doRun
+
+    function runAuto() {
+      if (!ST.running) return;
+      if (ST.idx >= ST.steps.length) { finish(); return; }
+      if (ST.stepMode) return;
+
+      const nextStep = ST.steps[ST.idx];
+      if (nextStep && nextStep.line && hasBreakpoint(nextStep.line)) {
+        setExec('idle', 'Paused at Breakpoint');
+        setRunBtn(false);
+        document.getElementById('runBtn').innerHTML = '▶ Resume';
+        ST.stepMode = true;
+        hlLine(nextStep.line);
+        setLog('<span style="color:var(--warn)">Paused at breakpoint on line ' + nextStep.line + '</span>');
+        return;
+      }
+
+      applyStep(ST.steps[ST.idx++]); updStp();
+      execTmr = setTimeout(runAuto, Math.round(1500 / SIM_SPD));
+    }
+    function doStep() {
+      ST.stepMode = true; clearTimeout(execTmr);
+      if (ST.idx >= ST.steps.length) { finish(); return; }
+      applyStep(ST.steps[ST.idx++]); updStp();
+      if (ST.idx >= ST.steps.length) setTimeout(finish, 400);
+    }
+
+    // ══════════════════════════════════════════════
+    //  STEP ENGINE
+    // ══════════════════════════════════════════════
+    function applyStep(s) {
+      if (!s) return;
+      const d = s.d || {};
+      if (s.line) hlLine(s.line);
+      setLog(esc(s.desc || s.type));
+      ST.stepLog.push({ t: s.type, d: s.desc || '' });
+      if (codeTab === 'log') renderLog();
+
+      switch (s.type) {
+        case 'set_pc':
+          document.getElementById('pcV').textContent = d.val || '—';
+          document.getElementById('pcPh').textContent = d.phase || '';
+          break;
+
+        case 'load_class':
+          if (!ST.meta.find(c => c.name === d.name)) {
+            ST.meta.push({
+              name: d.name, kind: 'class', open: true,
+              methods: d.methods || [], staticFields: d.statics || []
+            });
+            renderMeta();
+          }
+          break;
+
+        case 'push_frame':
+          ST.stack.forEach(f => f.active = false);
+          ST.stack.unshift({
+            id: 'f' + Date.now(), method: d.method || '?',
+            ret: d.ret || 'void', locals: (d.locals || []).map(l => ({ ...l })), active: true, open: true
+          });
+          renderStack();
+          break;
+
+        case 'pop_frame': {
+          const idx2 = ST.stack.findIndex(f => f.method === d.method);
+          const pop = idx2 >= 0 ? idx2 : 0;
+          const el2 = document.getElementById('sf_' + ST.stack[pop]?.id);
+          if (el2) {
+            el2.classList.add('popping');
+            setTimeout(() => { ST.stack.splice(pop, 1); if (ST.stack.length) ST.stack[0].active = true; renderStack(); }, 210);
+          } else {
+            ST.stack.splice(pop, 1);
+            if (ST.stack.length) ST.stack[0].active = true;
+            renderStack();
+          }
+          break;
+        }
+
+        case 'alloc': {
+          const obj = {
+            id: d.hid, addr: d.addr || ('0x' + (ST.addrC++).toString(16).toUpperCase().padStart(4, '0')),
+            type: d.type || 'Object', fields: [...(d.fields || [])], refCount: 1, gcMark: 'alive',
+            region: d.region || 'Eden', open: true
+          };
+          ST.heap.push(obj);
+          ST.heapSz += estSz(d.type);
+          // update var in frame
+          if (d.toVar && d.inFrame) {
+            const fr = ST.stack.find(f => f.method === d.inFrame);
+            if (fr) {
+              let lv = fr.locals.find(l => l.n === d.toVar);
+              if (lv) { lv.v = obj.addr; lv.ref = true; lv.hid = obj.id; }
+              else fr.locals.push({ t: 'ref', n: d.toVar, v: obj.addr, ref: true, hid: obj.id });
+            }
+          }
+          renderHeap(); renderStack();
+          break;
+        }
+
+        case 'set_local': {
+          const fr = ST.stack.find(f => f.method === d.inFrame);
+          if (fr) {
+            let lv = fr.locals.find(l => l.n === d.var);
+            if (!lv) { fr.locals.push({ t: '', n: d.var, v: d.val, ref: !!d.ref }); }
+            else { lv.v = d.val; lv.ref = !!d.ref; }
+          }
+          renderStack();
+          break;
+        }
+
+        case 'set_field': {
+          const obj = ST.heap.find(h => h.id === d.hid);
+          if (obj) {
+            let f = obj.fields.find(x => x.n === d.field);
+            if (f) f.v = d.val; else obj.fields.push({ n: d.field, v: d.val, ref: false });
+            renderHeap();
+          }
+          break;
+        }
+
+        case 'set_static': {
+          const cls = ST.meta.find(c => c.name === d.class);
+          if (cls) {
+            let sf = cls.staticFields.find(x => x.name === d.field);
+            if (sf) sf.val = d.val; else cls.staticFields.push({ name: d.field, type: '', val: d.val });
+            renderMeta();
+          }
+          break;
+        }
+
+        case 'console_out':
+          if (d.cls === 'info') {
+            // stdin echo — show as user typed input
+            addCon('▶ ' + (d.msg ?? ''), 'info', false);
+          } else {
+            addCon(d.msg ?? '', d.cls || 'ok', d.isPrint);
+          }
+          break;
+
+        case 'null_ref': {
+          const fr = ST.stack.find(f => f.method === d.inFrame);
+          if (fr) {
+            let lv = fr.locals.find(l => l.n === d.var);
+            if (lv) { lv.v = 'null'; lv.ref = false; lv.hid = null; }
+          }
+          renderStack(); renderHeap();
+          break;
+        }
+
+        case 'gc_start':
+          (d.markIds || []).forEach(id => {
+            const o = ST.heap.find(h => h.id === id);
+            if (o) o.gcMark = 'gc';
+          });
+          addCon('[GC] ' + (d.reason || 'Minor GC') + ' — marking unreachable', 'sys');
+          renderHeap();
+          break;
+
+        case 'gc_free':
+          ST.gcRuns++;
+          document.getElementById('sbGC').textContent = ST.gcRuns;
+          (d.freeIds || []).forEach(id => {
+            const o = ST.heap.find(h => h.id === id);
+            if (o) { o.gcMark = 'freed'; ST.heapSz = Math.max(0, ST.heapSz - estSz(o.type)); }
+            const hel = document.getElementById('ho_' + id);
+            if (hel) hel.classList.add('gc-freed');
+          });
+          setTimeout(() => { ST.heap = ST.heap.filter(h => h.gcMark !== 'freed'); renderHeap(); }, 500);
+          break;
+
+        case 'throw_ex':
+          addCon((d.ex || 'Exception') + ': ' + (d.msg || ''), d.caught ? 'warn' : 'err');
+          break;
+      }
+
+      // ── status bar update
+      document.getElementById('stackBdg').textContent = ST.stack.length + ' frame' + (ST.stack.length !== 1 ? 's' : '');
+      document.getElementById('heapBdg').textContent = ST.heap.length + ' object' + (ST.heap.length !== 1 ? 's' : '');
+      document.getElementById('heapSz').textContent = fmtB(ST.heapSz);
+      document.getElementById('metaBdg').textContent = ST.meta.length + ' class' + (ST.meta.length !== 1 ? 'es' : '');
+      document.getElementById('sbStack').textContent = ST.stack.length;
+      document.getElementById('sbHeap').textContent = ST.heap.length;
+      document.getElementById('sbMeta').textContent = ST.meta.length;
+      document.getElementById('sbStep').textContent = ST.idx + '/' + ST.steps.length;
+      document.getElementById('stackPB').style.width = Math.min(100, ST.stack.length * 16) + '%';
+      document.getElementById('heapPB').style.width = Math.min(100, (ST.heapSz / 800) * 100) + '%';
+      document.getElementById('metaPB').style.width = Math.min(100, ST.meta.length * 28) + '%';
+    }
+
+    // ══════════════════════════════════════════════
+    //  RENDERERS
+    // ══════════════════════════════════════════════
+    function renderStack() {
+      const el = document.getElementById('stackEl');
+      if (!ST.stack.length) {
+        el.innerHTML = '<div class="empty-zone"><div class="ezi">⬚</div>Stack empty<br>method calls push frames here</div>';
+        return;
+      }
+      el.innerHTML = ST.stack.map((f, i) => `
+<div class="sf ${f.active ? 'top' : ''}" id="sf_${f.id}">
+  <div class="sfh" onclick="tglSF('${f.id}')">
+    <span class="sfr" style="background:${f.active ? '#4d9fff25' : 'var(--b1)'};color:${f.active ? 'var(--stack)' : 'var(--dim)'}">${i === 0 ? '▶TOP' : '#' + i}</span>
+    <span class="sfn">${esc(f.method)}()</span>
+    <span class="sfret">→ ${esc(f.ret)}</span>
+    <span class="caret ${f.open ? 'o' : ''}">›</span>
+  </div>
+  ${f.open ? `<div class="sfb">
+    ${f.locals.length
+            ? f.locals.map(l => `<div class="lrow">
+          <span class="lt">${esc(l.t || '?')}</span>
+          <span class="ln2">${esc(l.n)}</span>
+          <span class="leq">=</span>
+          ${l.ref && l.v !== 'null'
+                ? `<span class="lr" onclick="pingHeap('${l.hid}')">${esc(l.v)} →</span>`
+                : l.v === 'null'
+                  ? `<span class="lnull">null</span>`
+                  : `<span class="lv">${esc(String(l.v ?? '?'))}</span>`}
+        </div>`).join('')
+            : '<div style="color:var(--dim);font-family:\'JetBrains Mono\',monospace;font-size:11px">no locals</div>'}
+  </div>` : ''}
+</div>`).join('');
+    }
+
+    function renderHeap() {
+      const el = document.getElementById('heapEl');
+      if (!ST.heap.length) {
+        el.innerHTML = '<div class="empty-zone"><div class="ezi">◫</div>Heap empty<br><span style="color:var(--heap)">new</span> allocates objects here</div>';
+        return;
+      }
+      const regions = {};
+      ST.heap.forEach(o => (regions[o.region] = regions[o.region] || []).push(o));
+      el.innerHTML = Object.entries(regions).map(([r, objs]) => `
+<div class="hreg">
+  <div class="rlbl ${r === 'Eden' ? 'eden-l' : 'old-l'}">${r}</div>
+  ${objs.map(o => `
+  <div class="ho ${o.gcMark === 'gc' ? 'gc-marked' : ''}" id="ho_${o.id}">
+    <div class="hoh" onclick="tglHO('${o.id}')">
+      <span class="hoaddr">${o.addr}</span>
+      <span class="hotype">${esc(o.type)}</span>
+      <span class="horefs">refs:${o.refCount}</span>
+      <span class="caret ${o.open ? 'o' : ''}">›</span>
+    </div>
+    <span class="hoab ${o.gcMark === 'alive' ? 'ab-ok' : 'ab-gc'}">${o.gcMark === 'alive' ? '✓' : '⚠ GC'}</span>
+    ${o.open ? `<div class="hob">
+      ${o.fields.length
+            ? o.fields.map(f => `<div class="hof">
+            <span class="hofn">${esc(f.n)}</span>
+            <span class="${f.ref ? 'hofr' : 'hofv'}">${esc(String(f.v ?? ''))}</span>
+          </div>`).join('')
+            : '<div style="color:var(--dim);font-family:\'JetBrains Mono\',monospace;font-size:11px">no fields</div>'}
+    </div>` : ''}
+  </div>`).join('')}
+</div>`).join('');
+    }
+
+    function renderMeta() {
+      const el = document.getElementById('metaEl');
+      if (!ST.meta.length) {
+        el.innerHTML = '<div class="empty-zone"><div class="ezi">◈</div>Metaspace empty</div>';
+        return;
+      }
+      el.innerHTML = ST.meta.map(cls => `
+<div class="mc">
+  <div class="mch" onclick="tglMeta('${cls.name}')">
+    <span class="mcn">${esc(cls.name)}</span>
+    <span class="mck">${cls.kind || 'class'}</span>
+    <span class="caret ${cls.open ? 'o' : ''}">›</span>
+  </div>
+  ${cls.open ? `<div class="mcb">
+    ${cls.methods.map(m => `<div class="mcm">
+      <span class="mmr">${esc(m.ret)}</span>
+      <span class="mmn"> ${esc(m.name)}</span>
+      <span class="mmp">(${esc(m.params || '')})</span>
+    </div>`).join('')}
+    ${cls.staticFields?.length ? `<div class="mcs">
+      <div class="msl">Static Fields</div>
+      ${cls.staticFields.map(s => `<div class="msr">
+        <span class="msrt">static</span>
+        <span class="msrn"> ${esc(s.name)}</span>
+        <span class="msrv">= ${esc(String(s.val ?? ''))}</span>
+      </div>`).join('')}
+    </div>` : ''}
+  </div>` : ''}
+</div>`).join('');
+    }
+
+    function renderCode() {
+      const el = document.getElementById('codeEl');
+      document.getElementById('codeBdg').textContent = ST.code.length + ' method' + (ST.code.length !== 1 ? 's' : '');
+      if (!ST.code.length) {
+        el.innerHTML = '<div class="empty-zone"><div class="ezi">⌥</div>Bytecode after run</div>';
+        return;
+      }
+      el.innerHTML = ST.code.map(m => `
+<div class="csm">
+  <div class="csmh" onclick="tglCode('${m.name}')">
+    <span class="csmn">${esc(m.name)}</span>
+    <span class="csmc">${m.bc.length} instr</span>
+    <span class="caret ${m.open ? 'o' : ''}">›</span>
+  </div>
+  ${m.open ? m.bc.map((b, i) => `<div class="bcrow ${i === 0 ? 'cur' : ''}">
+    <span class="bcoff">${esc(b.off)}</span>
+    <span class="bcop">${esc(b.op)}</span>
+    <span class="bcarg">${esc(b.arg || '')}</span>
+  </div>`).join('') : ''}
+</div>`).join('');
+    }
+
+    function renderLog() {
+      const el = document.getElementById('logEl');
+      el.innerHTML = ST.stepLog.map((l, i) => `
+<div class="logrow">
+  <span class="lidx">${i + 1}</span>
+  <span class="ltype" style="color:${typeCol(l.t)}">${esc(l.t)}</span>
+  <span class="ldesc">${esc(l.d)}</span>
+</div>`).join('');
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function typeCol(t) {
+      return {
+        push_frame: 'var(--stack)', pop_frame: 'var(--stack)', alloc: 'var(--heap)',
+        gc_start: 'var(--gc)', gc_free: 'var(--gc)', console_out: 'var(--con)',
+        set_static: 'var(--meta)', set_pc: 'var(--code)'
+      }[t] || 'var(--muted)';
+    }
+
+    function addCon(msg, cls, isPrint = false) {
+      const now = new Date();
+      const t = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+
+      if (ST.conLines.length > 0 && ST.conLines[ST.conLines.length - 1].isPrint) {
+        ST.conLines[ST.conLines.length - 1].msg += msg;
+        if (!isPrint) ST.conLines[ST.conLines.length - 1].isPrint = false;
+      } else {
+        ST.conLines.push({ t, msg, cls: cls || 'ok', isPrint });
+      }
+
+      const el = document.getElementById('conEl');
+      el.innerHTML = ST.conLines.map(l =>
+        `<div class="clog"><span class="clogt">${l.t}</span><span class="clogm ${l.cls}" style="white-space: pre-wrap;">${esc(l.msg)}</span></div>`
+      ).join('');
+      el.scrollTop = el.scrollHeight;
+    }
+    function clearCon() {
+      ST.conLines = [];
+      document.getElementById('conEl').innerHTML = '<div style="color:var(--dim);font-size:11px">Console cleared</div>';
+    }
+
+    // ── toggles
+    function tglSF(id) { const f = ST.stack.find(x => x.id === id); if (f) { f.open = !f.open; renderStack(); } }
+    function tglHO(id) { const o = ST.heap.find(x => x.id === id); if (o) { o.open = !o.open; renderHeap(); } }
+    function tglMeta(n) { const c = ST.meta.find(x => x.name === n); if (c) { c.open = !c.open; renderMeta(); } }
+    function tglCode(n) { const c = ST.code.find(x => x.name === n); if (c) { c.open = !c.open; renderCode(); } }
+
+    function pingHeap(hid) {
+      const el = document.getElementById('ho_' + hid);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.style.boxShadow = '0 0 0 3px var(--stack)';
+      setTimeout(() => { el.style.boxShadow = ''; }, 1400);
+    }
+
+    function switchCT(tab) {
+      codeTab = tab;
+      document.getElementById('cst-bc').className = 'cstab' + (tab === 'bc' ? ' on' : '');
+      document.getElementById('cst-log').className = 'cstab' + (tab === 'log' ? ' on' : '');
+      document.getElementById('codeEl').style.display = tab === 'bc' ? 'block' : 'none';
+      document.getElementById('logEl').style.display = tab === 'log' ? 'block' : 'none';
+      if (tab === 'log') renderLog();
+    }
+
+    // ══════════════════════════════════════════════
+    //  CONTROL
+    // ══════════════════════════════════════════════
+    function setRunBtn(on) {
+      const b = document.getElementById('runBtn');
+      b.disabled = on;
+      b.innerHTML = on
+        ? '<span style="display:inline-block;width:11px;height:11px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite;flex-shrink:0"></span> Running…'
+        : '▶ Run';
+      if (!document.getElementById('_sp')) {
+        const s = document.createElement('style'); s.id = '_sp';
+        s.textContent = '@keyframes sp{to{transform:rotate(360deg)}}'; document.head.appendChild(s);
+      }
+    }
+    function setExec(st, txt) {
+      document.getElementById('edot').className = 'edot ' + st;
+      document.getElementById('etxt').textContent = txt;
+    }
+    function setLog(msg) { document.getElementById('sbLog').innerHTML = msg; }
+    function updStp() {
+      const tot = ST.steps.length, idx = ST.idx;
+      document.getElementById('stpTxt').textContent = idx + '/' + tot;
+      document.getElementById('stpFill').style.width = (tot > 0 ? (idx / tot) * 100 : 0) + '%';
+    }
+    function finish() {
+      ST.running = false; clearTimeout(execTmr); setRunBtn(false); setExec('done', 'Done');
+      renderStack(); renderHeap();
+      addCon('[JVM] Process exited (code 0)', 'sys');
+      setLog(`<span style="color:var(--con)">✓ Done</span> — ${ST.idx} steps · ${ST.heap.length} heap objects`);
+      document.getElementById('stepBtn').disabled = true;
+    }
+    function resetMem() {
+      ST = mkST(); ST.running = true; clearTimeout(execTmr);
+      clearHlLine();
+      document.getElementById('pcV').textContent = '—';
+      document.getElementById('pcPh').textContent = 'Thread: main';
+      document.getElementById('sbGC').textContent = '0';
+      document.getElementById('sbStep').textContent = '—';
+      updStp(); renderStack(); renderHeap(); renderMeta(); renderCode();
+    }
+    function hardReset() {
+      clearTimeout(execTmr); ST = mkST();
+      clearHlLine();
+      document.getElementById('pcV').textContent = '—';
+      document.getElementById('pcPh').textContent = 'Thread: main';
+      document.getElementById('heapSz').textContent = '0B';
+      document.getElementById('codeBdg').textContent = '—';
+      ['stackBdg', 'heapBdg', 'metaBdg'].forEach((id, i) =>
+        document.getElementById(id).textContent = ['0 frames', '0 objects', '0 classes'][i]);
+      ['sbStack', 'sbHeap', 'sbMeta', 'sbGC'].forEach(id =>
+        document.getElementById(id).textContent = '0');
+      document.getElementById('sbStep').textContent = '—';
+      ['stackPB', 'heapPB', 'metaPB'].forEach(id =>
+        document.getElementById(id).style.width = '0%');
+      document.getElementById('stepBtn').disabled = true;
+      setRunBtn(false); setExec('idle', 'Idle'); updStp();
+      renderStack(); renderHeap(); renderMeta(); renderCode();
+      document.getElementById('conEl').innerHTML =
+        '<div style="color:var(--dim);font-size:11px">Waiting for execution…</div>';
+      setLog('<span style="color:var(--con)">Ready</span> — paste Java code and click ▶ Run');
+    }
+
+    function estSz(type) { return ({ String: 48, ArrayList: 64, Object: 16 }[type] || 24); }
+    function fmtB(b) {
+      return b < 1024 ? b + 'B' : b < 1048576 ? (b / 1024).toFixed(1) + 'KB' : (b / 1048576).toFixed(1) + 'MB';
+    }
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    // ── theme toggle
+    function toggleTheme() {
+      const isLight = document.documentElement.classList.toggle('light');
+      localStorage.setItem('jvm_theme', isLight ? 'light' : 'dark');
+      document.getElementById('themeBtn').textContent = isLight ? '🌙' : '☀️';
+    }
+    if (localStorage.getItem('jvm_theme') === 'light') {
+      document.documentElement.classList.add('light');
+      document.getElementById('themeBtn').textContent = '🌙';
+    }
+
+    // ── boot
+    // CodeMirror handles initialization now
+  </script>
+</body>
+
+</html>
