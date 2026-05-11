@@ -2,6 +2,29 @@
 
 An interactive web-based educational tool that simulates Java code execution with real-time memory visualization. Watch how your Java code uses the stack, heap, and garbage collection in action.
 
+## 📖 About
+
+### Project Vision
+JVM Memory Simulator was created to bridge the gap between theoretical computer science education and practical understanding of how the Java Virtual Machine manages memory. Many developers use Java daily without fully understanding the memory mechanics beneath the surface.
+
+### Why This Project?
+- **Visual Learning**: Seeing memory allocation in real-time helps concepts stick better than reading documentation
+- **Interactive Exploration**: Users can write code, execute it, and immediately see the results
+- **Safe Environment**: Experiment with memory patterns without performance concerns
+- **Educational Foundation**: Perfect for classroom settings, online courses, or self-study
+
+### Key Highlights
+- **Step-by-Step Debugging**: Execute code line-by-line and inspect state at each step
+- **Real-Time Visualization**: Watch stack frames and heap objects as code executes
+- **No Installation**: Open in any modern browser—no setup required
+- **Open Source**: Built with educational transparency in mind
+
+### Target Audience
+- **Computer Science Students** learning about memory management
+- **Java Developers** wanting to deepen their understanding of JVM internals
+- **Educators** seeking interactive teaching tools
+- **Interview Prepares** preparing for technical discussions about memory
+
 ## 🎯 Overview
 
 JVM Memory Simulator is designed to help students and developers understand how the Java Virtual Machine manages memory during program execution. It provides:
